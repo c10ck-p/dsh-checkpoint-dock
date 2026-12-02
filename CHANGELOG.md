@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.3
+## 0.2.4
 
 ### Fixed
 
@@ -13,6 +13,7 @@
 ### Changed
 
 - A file on the sensitive list now keeps a row: its path, the hash before and after, and no bytes. These files (`.env`, private keys, `credentials`, `.ssh`, `.aws`, `.gnupg`) used to be dropped from the checkpoint entirely, so a turn that only touched `.env` looked like a turn that changed nothing — nothing to review, nothing to undo, and the omission was invisible. Preview, undo, redo and revert now refuse such a row with "only the path and hashes were recorded, no content", the diff panel says the same instead of claiming the patch is unavailable, and the row carries a "hash only" tag. A pinned checkpoint's anchor stores the hash and no bytes too, so "Revert to here" across a fork refuses for these paths rather than writing an empty file.
+
 ## 0.2.2
 
 ### Added
