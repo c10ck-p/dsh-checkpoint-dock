@@ -308,6 +308,8 @@ window.__ModuleLoader__.load({
         hideDiff: '收起所有变更',
         diffLoading: '正在读取变更…',
         diffUnavailable: '这条记录没有可用的内容（旧记录或已清理）',
+        originSensitive: '仅哈希',
+        diffSensitive: '敏感路径只记录了路径和哈希，没有保存内容',
         diffBinary: '二进制文件不显示文本差异',
         diffTruncated: '差异过大，只显示文件统计',
         diffEmpty: '没有文本差异',
@@ -475,6 +477,8 @@ window.__ModuleLoader__.load({
         hideDiff: 'Hide all changes',
         diffLoading: 'Loading changes…',
         diffUnavailable: 'No content is available for this record (old or cleaned)',
+        originSensitive: 'hash only',
+        diffSensitive: 'Sensitive paths keep only their path and hashes; no content is stored',
         diffBinary: 'Binary files have no text diff',
         diffTruncated: 'Diff is too large; only file stats are shown',
         diffEmpty: 'No text diff',
@@ -862,7 +866,8 @@ window.__ModuleLoader__.load({
           if (file.binary) {
             body = createElement('div', { className: 'ecp_diffPageMeta' }, t('diffBinary'))
           } else if (!file.available) {
-            body = createElement('div', { className: 'ecp_diffPageMeta' }, t('diffUnavailable'))
+            body = createElement('div', { className: 'ecp_diffPageMeta' },
+              t(file.reason === 'sensitive' ? 'diffSensitive' : 'diffUnavailable'))
           } else if (!file.patch) {
             body = createElement('div', { className: 'ecp_diffPageMeta' }, t('diffEmpty'))
           } else {
@@ -1811,6 +1816,9 @@ window.__ModuleLoader__.load({
           file.origin === 'external'
             ? createElement('span', { key: 'o', className: 'ecp_originTag', title: t('originExternalHint') }, t('originExternal'))
             : null,
+          file.sensitive === true
+            ? createElement('span', { key: 's', className: 'ecp_originTag', title: t('diffSensitive') }, t('originSensitive'))
+            : null,
           createElement('span', { key: 'c', className: 'ecp_fileCounts' },
             file.binary
               ? createElement('span', { key: 'b' }, t('binary'))
@@ -1956,7 +1964,8 @@ window.__ModuleLoader__.load({
             if (diffFile.binary) {
               body = createElement('div', { className: 'ecp_patchMeta' }, t('diffBinary'))
             } else if (!diffFile.available) {
-              body = createElement('div', { className: 'ecp_patchMeta' }, t('diffUnavailable'))
+              body = createElement('div', { className: 'ecp_patchMeta' },
+                t(diffFile.reason === 'sensitive' ? 'diffSensitive' : 'diffUnavailable'))
             } else if (!diffFile.patch) {
               body = createElement('div', { className: 'ecp_patchMeta' }, t('diffEmpty'))
             } else {

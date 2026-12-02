@@ -1355,3 +1355,115 @@ test('a revert preview follows the anchor of a pinned fork', async () => {
   assert.equal(await fs.readFile(file, 'utf8'), 'v6\n')
   assert.equal(await fs.readFile(later, 'utf8'), 'later\n')
 })
+
+test('a sensitive path keeps its path and hashes but none of its bytes', async () => {
+  const { home, root } = await tempHome()
+  const cwd = path.join(home, 'workspace')
+  await fs.mkdir(cwd, { recursive: true })
+  const secret = path.join(cwd, '.env')
+  const first = 'TOKEN=one\n'
+  const second = 'TOKEN=two\n'
+  await fs.writeFile(secret, first)
+
+  const store = new EditCheckpointStore(root)
+  await store.capture({ sessionId: 'session-secret', cwd, turn: 1, absolute: secret, prompt: '' })
+  await fs.writeFile(secret, second)
+  await store.seal('session-secret', 1, 0)
+
+  const record = await store.load('session-secret', 1)
+  assert.equal(record.status, 'sealed')
+  assert.equal(record.files.length, 1)
+  const entry = record.files[0]
+  assert.equal(entry.sensitive, true)
+  assert.equal(entry.beforeSha, hashBytes(Buffer.from(first)))
+  assert.equal(entry.afterSha, hashBytes(Buffer.from(second)))
+  assert.equal(entry.afterStored, false)
+
+  // Nothing of the file may reach the store, not even the after image.
+  const buckets = await fs.readdir(path.join(root, 'blobs')).catch(() => [])
+  const blobs = []
+  for (const bucket of buckets) {
+    const names = await fs.readdir(path.join(root, 'blobs', bucket)).catch(() => [])
+    for (const name of names) blobs.push(name)
+  }
+  assert.deepEqual(blobs, [])
+
+  const listed = await store.list('session-secret')
+  assert.equal(listed.records[0].files[0].sensitive, true)
+
+  const diff = await store.diff('session-secret', 1)
+  assert.equal(diff.files[0].available, false)
+  assert.equal(diff.files[0].reason, 'sensitive')
+
+  const undone = await store.undo('session-secret', 1)
+  assert.equal(undone.ok, false)
+  assert.equal(undone.code, 'sensitive')
+  assert.equal(await fs.readFile(secret, 'utf8'), second)
+
+  const preview = await store.previewUndo('session-secret', 1)
+  assert.equal(preview.canApply, false)
+  assert.equal(preview.blockers.some((row) => row.code === 'sensitive'), true)
+})
+
+test('an anchor revert refuses to overwrite an edit made after the fork', async () => {
+  const { home, root } = await tempHome()
+  const cwd = path.join(home, 'workspace')
+  await fs.mkdir(cwd, { recursive: true })
+  const store = new EditCheckpointStore(root)
+  const file = path.join(cwd, 'a.txt')
+
+  for (let turn = 1; turn <= 8; turn += 1) {
+    await store.capture({ sessionId: 'session-anchor-guard', cwd, turn, absolute: file, prompt: '' })
+    await fs.writeFile(file, `v${turn}\n`)
+    await store.seal('session-anchor-guard', turn, 0)
+  }
+  await store.pin('session-anchor-guard', 1)
+  await store.clean('session-anchor-guard', 5)
+  const anchored = await store.load('session-anchor-guard', 1)
+  assert.equal(anchored.anchor.files.length, 1)
+
+  // A hand edit after the turn ended is not in any record.
+  await fs.writeFile(file, 'hand edit\n')
+
+  const preview = await store.previewRevert('session-anchor-guard', 1)
+  assert.equal(preview.anchored, true)
+  assert.equal(preview.canApply, false)
+  assert.equal(preview.blockers.some((row) => row.code === 'conflict'), true)
+
+  const result = await store.revert('session-anchor-guard', 1)
+  assert.equal(result.ok, false)
+  assert.equal(result.code, 'conflict')
+  assert.equal(await fs.readFile(file, 'utf8'), 'hand edit\n')
+})
+
+test('an anchor revert leaves cleaned records alone so it can be taken back', async () => {
+  const { home, root } = await tempHome()
+  const cwd = path.join(home, 'workspace')
+  await fs.mkdir(cwd, { recursive: true })
+  const store = new EditCheckpointStore(root)
+  const file = path.join(cwd, 'a.txt')
+
+  for (let turn = 1; turn <= 8; turn += 1) {
+    await store.capture({ sessionId: 'session-anchor-redo', cwd, turn, absolute: file, prompt: '' })
+    await fs.writeFile(file, `v${turn}\n`)
+    await store.seal('session-anchor-redo', turn, 0)
+  }
+  await store.pin('session-anchor-redo', 1)
+  await store.clean('session-anchor-redo', 5)
+
+  const result = await store.revert('session-anchor-redo', 1)
+  assert.equal(result.ok, true, result.message)
+  assert.equal(result.anchored, true)
+  assert.equal(await fs.readFile(file, 'utf8'), 'v1\n')
+  // Cleaned checkpoints cannot be redone, so they must not join the batch.
+  assert.equal(result.skipped > 0, true)
+  for (const record of result.records) {
+    const loaded = await store.load(record.sessionId, record.turn)
+    assert.notEqual(loaded.contentRemoved, true)
+  }
+
+  const back = await store.redoBatch(result.batch)
+  assert.equal(back.ok, true, back.message)
+  assert.equal(back.records > 0, true)
+  assert.equal(await fs.readFile(file, 'utf8'), 'v8\n')
+})

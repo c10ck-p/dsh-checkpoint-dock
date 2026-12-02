@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.3
+
+### Fixed
+
+- Reverting to a pinned checkpoint now looks before it writes. When the checkpoint took the anchor path — pinned, and its intermediate content was cleaned, so the restore is a straight replay of the fork's pre-images — the preview and the revert both compare each file's current hash against the last checkpoint that touched it, and refuse with "changed after the checkpoint" instead of writing over an edit made by hand, by a shell command, or by another tool. The chained path already did this; the anchor path used to overwrite in silence and leave nothing to go back to.
+
+- A revert no longer marks checkpoints whose content was cleaned as undone. Those rows have no bytes left, so they could never be redone, and the batch redo stopped on the first of them with "the content of this checkpoint has already been cleaned" — the "undo this revert" button failed on every revert that skipped a cleaned checkpoint, and the rows it did not reach stayed as they were. Cleaned rows are left alone and reported as skipped.
+
+- A batch redo now crosses a cleaned checkpoint instead of stopping at it. Every record written by an anchor revert remembers the bytes that revert put on disk, so redo compares against those rather than the before-image of a checkpoint whose bytes no longer exist. A file that genuinely changed after the revert still stops the batch, and the dock reports how many rows it skipped along with the ones it brought back.
+
+### Changed
+
+- A file on the sensitive list now keeps a row: its path, the hash before and after, and no bytes. These files (`.env`, private keys, `credentials`, `.ssh`, `.aws`, `.gnupg`) used to be dropped from the checkpoint entirely, so a turn that only touched `.env` looked like a turn that changed nothing — nothing to review, nothing to undo, and the omission was invisible. Preview, undo, redo and revert now refuse such a row with "only the path and hashes were recorded, no content", the diff panel says the same instead of claiming the patch is unavailable, and the row carries a "hash only" tag. A pinned checkpoint's anchor stores the hash and no bytes too, so "Revert to here" across a fork refuses for these paths rather than writing an empty file.
 ## 0.2.2
 
 ### Added
